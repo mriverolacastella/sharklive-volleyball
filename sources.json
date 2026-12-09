@@ -40,5 +40,33 @@
     "country": "Internacional",
     "competition": "Volleyball World",
     "pattern": "vnl|volleyball nations league|world championship|club world|world champs"
+  },
+  {
+    "id": "UCwrn_whdBMaO8VC8kTIPrZg",
+    "name": "Polska Siatkówka",
+    "country": "Polonia",
+    "competition": "Federación polaca",
+    "pattern": "puchar polski|1\\.? liga kobiet|1\\.? liga mężczyzn|reprezentacja|plusliga|tauron liga"
+  },
+  {
+    "id": "UC8k85cdzfYHUsWjplQOqa_w",
+    "name": "Confederación Sudamericana de Voleibol",
+    "country": "Sudamérica",
+    "competition": "CSV",
+    "pattern": "sudamericano|sul.americano|south american|campeonato de clubes|copa panamericana"
+  },
+  {
+    "id": "UCql4gkebcQyRJFjuvMIt6Kw",
+    "name": "VóleyTV (RFEVB)",
+    "country": "España",
+    "competition": "RFEVB",
+    "pattern": "superliga|liga iberdrola|copa del rey|copa de la reina|supercopa|liga europea|selecci[oó]n|european league|españa\\s*[-–—xv]"
+  },
+  {
+    "id": "UC9PS_JIhGiPQMEEoJ5qUKAA",
+    "name": "Club Voleibol Teruel",
+    "country": "España",
+    "competition": "Superliga masculina",
+    "pattern": "superliga|svm|copa del rey|teruel"
   }
 ]
