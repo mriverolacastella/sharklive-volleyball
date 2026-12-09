@@ -151,6 +151,38 @@ def message(match):
             "\nInicio: "+stamp+" (España)\nAcceso público en YouTube; España incluida en metadatos territoriales."+
             "\nFuente: "+match["source"]+"\n\n\u25b6\ufe0f https://www.youtube.com/watch?v="+match["id"])
 
+
+# Public discovery pages: only inspect their links to known official YouTube
+# broadcasters. Do not copy third-party playback URLs or bypass access controls.
+DISCOVERY_PAGES = {
+    "Voley Libre": "https://www.voleylibre.com/?m=1",
+    "VoleyCentral": "https://voleycentral.com/directo",
+}
+YOUTUBE_LINK = re.compile(r"(?:youtube(?:-nocookie)?\.com/(?:watch\?v=|embed/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])", re.I)
+
+def discover_page(name, url):
+    try:
+        page = html.unescape(fetch(url)).replace("\\/", "/")
+        ids = list(dict.fromkeys(YOUTUBE_LINK.findall(page)))[:25]
+        print(f"{name}: {len(ids)} enlaces candidatos en HTML público")
+        return ids
+    except Exception as exc:
+        print(f"{name}: {type(exc).__name__}; consulta no disponible")
+        return []
+
+def inspect_discovered(vid, now):
+    try:
+        page = fetch("https://www.youtube.com/watch?v="+vid+"&hl=en&gl=ES")
+        player = embedded(page, "ytInitialPlayerResponse")
+        channel = player.get("videoDetails", {}).get("channelId")
+        source = next((s for s in SOURCES if s["id"] == channel), None)
+        if source is not None:
+            return assess(player, source, vid, now)
+    except Exception:
+        pass
+    return None
+
+
 def main():
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
@@ -170,6 +202,17 @@ def main():
         for items, ok in pool.map(lambda s: scan(s, now), SOURCES):
             matches.extend(items)
             successes += int(ok)
+    # Search public discovery pages as a complementary source. A JavaScript
+    # agenda may not expose links in HTML; zero results are not evidence of
+    # zero matches. Continue checking official YouTube channels independently.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        groups = list(pool.map(lambda p: discover_page(*p), DISCOVERY_PAGES.items()))
+        discovered = list(dict.fromkeys(vid for group in groups for vid in group))
+        already_found = {m["id"] for m in matches}
+        new_ids = [vid for vid in discovered if vid not in already_found and vid not in fresh][:25]
+        for item in pool.map(lambda vid: inspect_discovered(vid, now), new_ids):
+            if item is not None:
+                matches.append(item)
     for match in matches:
         if match["id"] in fresh:
             continue
