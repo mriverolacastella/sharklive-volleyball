@@ -7,6 +7,9 @@ import os
 import pathlib
 import re
 import sys
+import shutil
+import subprocess
+import tempfile
 import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
@@ -164,7 +167,22 @@ def discover_page(name, url):
     try:
         page = html.unescape(fetch(url)).replace("\\/", "/")
         ids = list(dict.fromkeys(YOUTUBE_LINK.findall(page)))[:25]
-        print(f"{name}: {len(ids)} enlaces candidatos en HTML público")
+        # Dynamic public agendas may require a browser to render their links.
+        # Inspect the resulting DOM only; do not capture media streams.
+        browser = shutil.which("google-chrome") or shutil.which("chromium")
+        if not ids and browser:
+            try:
+                with tempfile.TemporaryDirectory() as profile:
+                    result = subprocess.run([browser, "--headless", "--no-sandbox",
+                        "--disable-dev-shm-usage", "--disable-gpu",
+                        "--user-data-dir="+profile, "--dump-dom",
+                        "--virtual-time-budget=10000", url],
+                        capture_output=True, text=True, timeout=30, check=False)
+                    rendered = html.unescape(result.stdout).replace("\\/", "/")
+                    ids = list(dict.fromkeys(YOUTUBE_LINK.findall(rendered)))[:25]
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        print(f"{name}: {len(ids)} enlaces candidatos en página pública")
         return ids
     except Exception as exc:
         print(f"{name}: {type(exc).__name__}; consulta no disponible")
