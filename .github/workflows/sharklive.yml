@@ -14,6 +14,8 @@ on:
   push:
     paths:
       - '.github/workflows/sharklive.yml'
+      - 'sharklive.py'
+      - 'sources.json'
 permissions:
   contents: write
 concurrency:
@@ -28,19 +30,19 @@ jobs:
       - name: Validate code
         run: python3 -m py_compile sharklive.py
       - name: Test Telegram
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'test')
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'test'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python3 sharklive.py --test-telegram
       - name: Search verified free live streams
-        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'scan')
+        if: github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'scan')
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python3 sharklive.py
       - name: Save sent video IDs
-        if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'scan'))
+        if: always() && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'scan'))
         run: |
           if [ -f state.json ]; then
             git add state.json
