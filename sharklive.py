@@ -1,5 +1,6 @@
 """SharkLive: publish links, never download or restream video."""
 import concurrent.futures
+from collections import Counter
 import datetime as dt
 import html
 import json
@@ -76,37 +77,41 @@ def parse_time(value):
     except (ValueError, AttributeError, TypeError):
         return None
 
-def assess(player, source, vid, now):
+def assess(player, source, vid, now, rejected=None):
+    def reject(reason):
+        if rejected is not None:
+            rejected[reason] += 1
+        return None
     details = player.get("videoDetails", {})
     micro = player.get("microformat", {}).get("playerMicroformatRenderer", {})
     broadcast = micro.get("liveBroadcastDetails", {})
     status = player.get("playabilityStatus", {})
     title = details.get("title") or ""
     if details.get("videoId") != vid or details.get("channelId") != source["id"]:
-        return None
+        return reject("channel_or_video_mismatch")
     if not title or EXCLUDE.search(title) or not MATCH.search(title) or not re.search(source["pattern"], title, re.I):
-        return None
+        return reject("title_or_competition")
     if details.get("isPrivate") or broadcast.get("endTimestamp") or status.get("reason") or micro.get("isFamilySafe") is False:
-        return None
+        return reject("private_ended_or_restricted")
     # Public, playable live video only; no speculative alerts for upcoming
     # streams whose free playback has not yet been established.
-    if status.get("status") != "OK" or not broadcast.get("isLiveNow") or not details.get("isLive"):
-        return None
+    if status.get("status") != "OK" or not (broadcast.get("isLiveNow") is True or (details.get("isLive") is True and not broadcast.get("endTimestamp"))):
+        return reject("not_live_or_not_public")
     if not player.get("streamingData"):
-        return None
+        return reject("no_playable_stream")
     countries = micro.get("availableCountries")
     if countries is not None and "ES" not in countries:
-        return None
-    # Fail closed when Spanish territorial metadata is unavailable.
-    if not countries:
-        return None
+        return reject("Spain_excluded")
+    # Public playback is evidence of free access, but missing territory data
+    # must be disclosed, never described as verified in Spain.
+    access = "Acceso público en YouTube; España incluida en metadatos territoriales." if countries else "Acceso público en YouTube; disponibilidad desde España no confirmada."
     start = parse_time(broadcast.get("startTimestamp"))
     if not start or start > now or (now-start).total_seconds() > 5*3600:
-        return None
+        return reject("start_time_missing_or_old")
     # Reject known paid/premium markers without treating ordinary mentions
     # of subscription in a channel description as proof of a paywall.
     if details.get("isPaid") or micro.get("isPaid") or status.get("requiresPurchase") or status.get("isPlayable") is False:
-        return None
+        return reject("paid_or_unplayable")
     lower = title.lower()
     if re.search(r"feminin|femenin|women|kadın|sultanlar|damen", lower):
         gender = "Femenino"
@@ -114,7 +119,7 @@ def assess(player, source, vid, now):
         gender = "Masculino"
     else:
         gender = "No indicado por la fuente"
-    return {"id":vid, "title":title, "source":source["name"], "country":source["country"], "competition":source["competition"], "gender":gender, "start":start.isoformat()}
+    return {"id":vid, "title":title, "source":source["name"], "country":source["country"], "competition":source["competition"], "gender":gender, "start":start.isoformat(), "access":access}
 
 def scan(source, now):
     try:
@@ -124,15 +129,16 @@ def scan(source, now):
         return [], False
     matches = []
     errors = 0
+    rejected = Counter()
     for vid in ids:
         try:
             page = fetch("https://www.youtube.com/watch?v="+vid+"&hl=en&gl=ES")
-            match = assess(embedded(page, "ytInitialPlayerResponse"), source, vid, now)
+            match = assess(embedded(page, "ytInitialPlayerResponse"), source, vid, now, rejected)
             if match:
                 matches.append(match)
         except Exception:
             errors += 1
-    print(f"{source['name']}: {len(ids)} candidatos, {len(matches)} válidos, {errors} errores")
+    print(f"{source['name']}: {len(ids)} candidatos, {len(matches)} válidos, {errors} errores; descartes: {dict(rejected)}")
     return matches, not ids or errors < len(ids)
 
 def telegram(text, token, chat):
