@@ -1,0 +1,44 @@
+[
+  {
+    "id": "UC8XRC858pOERvclUDb_d7rg",
+    "name": "European Volleyball (CEV)",
+    "country": "Europa",
+    "competition": "CEV",
+    "pattern": "champions league|cev cup|challenge cup|eurovolley|golden league|silver league"
+  },
+  {
+    "id": "UCfmF3w_E8PVRTqR5tnmMNpg",
+    "name": "Power Volleyball (CEV partner)",
+    "country": "Europa",
+    "competition": "CEV",
+    "pattern": "champions league|cev cup|challenge cup|eurovolley"
+  },
+  {
+    "id": "UCas3I6sh_-cf6O2fI1FO9vQ",
+    "name": "Canal Vôlei Brasil (CBV)",
+    "country": "Brasil",
+    "competition": "Superliga",
+    "pattern": "superliga(?:\\s+[ab])?\\s+(?:masculin[ao]|feminin[ao])|superliga\\s+[ab]\\b"
+  },
+  {
+    "id": "UCTgQ8Bfq3AUuo1vWULdvRKw",
+    "name": "TVF Voleybol TV",
+    "country": "Turquía",
+    "competition": "Liga turca",
+    "pattern": "efeler ligi|sultanlar ligi|kadınlar 1\\.? ligi|erkekler 1\\.? ligi"
+  },
+  {
+    "id": "UCuA5PkgUf85XvDpzEU8vWkg",
+    "name": "Volleyball England Super League",
+    "country": "Inglaterra",
+    "competition": "Super League",
+    "pattern": "super league"
+  },
+  {
+    "id": "UCNMg6XDhRZI2QzL4pWOvP_w",
+    "name": "Volleyball World",
+    "country": "Internacional",
+    "competition": "Volleyball World",
+    "pattern": "vnl|volleyball nations league|world championship|club world|world champs"
+  }
+]
