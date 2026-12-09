@@ -149,10 +149,14 @@ def telegram(text, token, chat):
 
 def message(match):
     stamp = parse_time(match["start"]).astimezone(MADRID).strftime("%d/%m/%Y · %H:%M")
-    return ("\U0001f3d0 SHARKLIVE VOLLEYBALL\n\U0001f534 EN DIRECTO\n\n"+match["title"]+
+    status = match.get("status", "EN DIRECTO")
+    symbol = "\U0001f534" if status == "EN DIRECTO" else "\U0001f7e0"
+    url = match.get("url") or "https://www.youtube.com/watch?v="+match["id"]
+    access = match.get("access", "Acceso público en YouTube; España incluida en metadatos territoriales.")
+    return ("\U0001f3d0 SHARKLIVE VOLLEYBALL\n"+symbol+" "+status+"\n\n"+match["title"]+
             "\n\n"+match["country"]+" | "+match["competition"]+"\n"+match["gender"]+
-            "\nInicio: "+stamp+" (España)\nAcceso público en YouTube; España incluida en metadatos territoriales."+
-            "\nFuente: "+match["source"]+"\n\n\u25b6\ufe0f https://www.youtube.com/watch?v="+match["id"])
+            "\nInicio: "+stamp+" (España)\n"+access+
+            "\nFuente: "+match["source"]+"\n\n\u25b6\ufe0f "+url)
 
 
 # Public discovery pages: only inspect their links to known official YouTube
@@ -201,6 +205,109 @@ def inspect_discovered(vid, now):
     return None
 
 
+
+SIROKO_PAGES = (
+    "https://www.siroko.com/tv/es/en-directo",
+    "https://www.siroko.com/tv/esvoley",
+)
+SIROKO_COMPETITION = re.compile(r"\b(?:SM2|SF2|SVM|SVF|superliga|superleague|super league|liga iberdrola|iberdrola league|copa (?:del rey|de la reina)|supercopa|primera nacional)\b", re.I)
+SIROKO_VIDEO = re.compile(r"""href\s*=\s*["']([^"']*/(?:video|live|directo)/[^"'?#\s]+)""", re.I)
+SIROKO_PAY = re.compile(r"\b(?:pay.per.view|premium only|subscription required|suscripci[oó]n obligatoria|de pago|comprar acceso)\b", re.I)
+
+def siroko_links(page, base):
+    urls = []
+    for path in SIROKO_VIDEO.findall(html.unescape(page)):
+        url = urllib.parse.urljoin(base, path)
+        p = urllib.parse.urlsplit(url)
+        if p.scheme != "https" or p.netloc != "www.siroko.com" or not p.path.startswith("/tv/"):
+            continue
+        if not SIROKO_COMPETITION.search(p.path.replace("-", " ")):
+            continue
+        urls.append(urllib.parse.urlunsplit((p.scheme, p.netloc, p.path, "", "")))
+    return list(dict.fromkeys(urls))
+
+def siroko_metadata(page):
+    for script in re.finditer(r"""<script\b[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>""", page, re.I | re.S):
+        try:
+            yield from walk(json.loads(script.group(1)))
+        except ValueError:
+            continue
+
+def aware_time(value):
+    try:
+        t = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return t.astimezone(UTC) if t.tzinfo else None
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+def assess_siroko(page, url, now):
+    for obj in siroko_metadata(page):
+        types = obj.get("@type", [])
+        if "VideoObject" not in ([types] if isinstance(types, str) else types or []):
+            continue
+        title = html.unescape(str(obj.get("name") or ""))
+        if not SIROKO_COMPETITION.search(title) or not MATCH.search(title) or EXCLUDE.search(title):
+            continue
+        desc = str(obj.get("description") or "")
+        if SIROKO_PAY.search(title+" "+desc):
+            continue
+        publisher = obj.get("publisher") or obj.get("author") or {}
+        # Require the official federation identity on the video or its page.
+        official = re.search(r"esv[oó]ley|rfevb|federaci[oó]n espa[ñn]ola de voleibol", json.dumps(publisher, ensure_ascii=False), re.I)
+        if not official and not re.search(r'href=["\x27](?:https://www\.siroko\.com)?/tv/(?:es/)?esvoley(?:[/"\x27?])', page, re.I):
+            continue
+        # An official listing is not proof of free playback. Require a
+        # positive free-access declaration and explicit live metadata.
+        if obj.get("isAccessibleForFree") not in (True, "true", "True"):
+            continue
+        regions = obj.get("regionsAllowed")
+        if regions and "ES" not in re.findall(r"\b[A-Z]{2}\b", json.dumps(regions)):
+            continue
+        if "ES" in re.findall(r"\b[A-Z]{2}\b", json.dumps(obj.get("ineligibleRegion", []))):
+            continue
+        events = obj.get("publication") or []
+        if isinstance(events, dict):
+            events = [events]
+        for event in events:
+            if not isinstance(event, dict) or event.get("isLiveBroadcast") not in (True, "true", "True"):
+                continue
+            start = aware_time(event.get("startDate"))
+            end = aware_time(event.get("endDate"))
+            if not start or not end or end <= now or end <= start or end-start > dt.timedelta(hours=6):
+                continue
+            if start > now + dt.timedelta(minutes=60):
+                continue
+            # A scheduled window does not itself establish actual playback.
+            # Only alert before start, or with a separate current live flag.
+            if start <= now and event.get("isLiveNow") is not True:
+                continue
+            gender = "Femenino" if re.search(r"SF2|femenin|iberdrola|women", title, re.I) else "Masculino" if re.search(r"SM2|SVM|masculin|\bmen", title, re.I) else "No indicado"
+            competition = "Superliga 2" if re.search(r"\b(?:SM2|SF2)\b", title, re.I) else "Liga Iberdrola" if re.search(r"iberdrola", title, re.I) else "Competiciones RFEVB"
+            return {"id":"siroko:"+urllib.parse.urlsplit(url).path.split("/")[-1], "url":url, "title":title, "source":"Siroko TV / EsVóley", "country":"España", "competition":competition, "gender":gender, "start":start.isoformat(), "status":"EN DIRECTO" if start <= now else "PRÓXIMO PARTIDO", "access":"Acceso gratuito declarado por la plataforma; disponibilidad territorial no comprobada desde una conexión española."}
+    return None
+
+def scan_siroko(now, fresh):
+    urls = []
+    ok = False
+    for base in SIROKO_PAGES:
+        try:
+            urls.extend(siroko_links(fetch(base), base))
+            ok = True
+        except Exception as exc:
+            print("Siroko TV: agenda no disponible:", type(exc).__name__)
+    urls = list(dict.fromkeys(urls))
+    urls = [u for u in urls if "siroko:"+urllib.parse.urlsplit(u).path.split("/")[-1] not in fresh][:35]
+    def inspect(url):
+        try:
+            return assess_siroko(fetch(url), url, now)
+        except Exception:
+            return None
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        matches = [m for m in pool.map(inspect, urls) if m is not None]
+    print(f"Siroko TV: {len(urls)} candidatos, {len(matches)} con gratuidad y horario verificables")
+    return matches, ok
+
+
 def main():
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
@@ -231,6 +338,9 @@ def main():
         for item in pool.map(lambda vid: inspect_discovered(vid, now), new_ids):
             if item is not None:
                 matches.append(item)
+    siroko_matches, siroko_ok = scan_siroko(now, fresh)
+    matches.extend(siroko_matches)
+    successes += int(siroko_ok)
     for match in matches:
         if match["id"] in fresh:
             continue
@@ -241,7 +351,7 @@ def main():
         STATE.write_text(json.dumps(fresh, sort_keys=True, indent=2)+"\n")
     if not successes:
         raise SystemExit("Ninguna fuente pudo consultarse correctamente; no se enviaron enlaces sin verificar")
-    print(f"Fuentes con respuesta: {successes}/{len(SOURCES)}")
+    print(f"Fuentes directas con respuesta: {successes}/{len(SOURCES)+1}")
 
 if __name__ == "__main__":
     main()
